@@ -126,7 +126,12 @@ end
 
 function solve_powermodels(case::PreparedCase)
     data = deepcopy(case.pm_data)
-    branch_keys = stable_branch_keys(data)
+    network = case.network_module.value
+    branch_order = String[something(branch.component_id, "") for branch in network.branches]
+    bus_ids = Int[bus.id for bus in network.buses]
+    generator_order = String[something(generator.component_id, "") for generator in network.generators]
+    branch_keys = stable_component_keys(data, "branch", "branch", branch_order)
+    generator_keys = stable_component_keys(data, "gen", "gen", generator_order)
 
     result = PowerModels.solve_dc_pf(data, PM_SOLVER)
     termination = string(result["termination_status"])
@@ -139,24 +144,34 @@ function solve_powermodels(case::PreparedCase)
     result["solution"]["branch"] = branch_flows
 
     base_mva = Float64(data["baseMVA"])
-    branch_order = String[branch.component_id for branch in case.network_module.value.branches]
-    bus_ids = Int[bus.id for bus in case.network_module.value.buses]
-    generator_order = String[generator.component_id for generator in case.network_module.value.generators]
-    all(id -> haskey(branch_keys, id), branch_order) ||
-        error("PowerModels export does not cover the complete PowerIO branch identity axis")
-
-    # PowerIO's DC solution convention is terminal power into the branch.
-    # Reconstruct bus net active injections from those terminal flows.
     bus_injections = Dict(bus_id => 0.0 for bus_id in bus_ids)
     branch_from = Dict{String,Float64}()
     branch_to = Dict{String,Float64}()
-    for (branch_id, pm_key) in branch_keys
+    for branch_id in branch_order
+        pm_key = branch_keys[branch_id]
         network_row = data["branch"][pm_key]
+        if !haskey(branch_flows, pm_key)
+            # A solver-side result may omit an out-of-service row. Zero is a
+            # measured, topology-implied flow only for a branch that the exact
+            # PowerModels input marks out of service.
+            if Int(network_row["br_status"]) == 0
+                branch_from[branch_id] = 0.0
+                branch_to[branch_id] = 0.0
+                continue
+            end
+            return CaseOutcome(case.spec.id, case.spec.label, case.spec.position,
+                case.input_digest, :incomplete_measurements,
+                "PowerModels omitted in-service branch row $pm_key", nothing)
+        end
         solved_row = branch_flows[pm_key]
         p_from = Float64(solved_row["pf"]) * base_mva
         p_to = Float64(solved_row["pt"]) * base_mva
         from_bus = Int(round(network_row["f_bus"]))
         to_bus = Int(round(network_row["t_bus"]))
+        haskey(bus_injections, from_bus) && haskey(bus_injections, to_bus) ||
+            return CaseOutcome(case.spec.id, case.spec.label, case.spec.position,
+                case.input_digest, :incomplete_measurements,
+                "PowerModels branch $pm_key references a bus outside the retained bus axis", nothing)
         bus_injections[from_bus] += p_from
         bus_injections[to_bus] += p_to
         branch_from[branch_id] = p_from
@@ -165,20 +180,42 @@ function solve_powermodels(case::PreparedCase)
 
     bus_solution = result["solution"]["bus"]
     bus_angle_deg = Dict{Int,Float64}()
-    for (pm_key, network_row) in data["bus"]
-        bus_id = Int(round(network_row["bus_i"]))
-        bus_angle_deg[bus_id] = rad2deg(Float64(bus_solution[pm_key]["va"]))
+    for bus_id in bus_ids
+        # PowerModels keys its rows by bus index; PowerIO's source bus ID is
+        # retained in bus_i. Validate both rather than assume table iteration.
+        pm_matches = [key for (key, row) in data["bus"] if Int(round(row["bus_i"])) == bus_id]
+        length(pm_matches) == 1 ||
+            return CaseOutcome(case.spec.id, case.spec.label, case.spec.position,
+                case.input_digest, :incomplete_measurements,
+                "PowerModels bus identity $bus_id is missing or ambiguous", nothing)
+        key = only(pm_matches)
+        haskey(bus_solution, key) ||
+            return CaseOutcome(case.spec.id, case.spec.label, case.spec.position,
+                case.input_digest, :incomplete_measurements,
+                "PowerModels omitted bus angle for bus $bus_id", nothing)
+        bus_angle_deg[bus_id] = rad2deg(Float64(bus_solution[key]["va"]))
     end
 
     generator_solution = get(result["solution"], "gen", nothing)
-    generator_active_power = generator_solution === nothing ? nothing :
-        [Float64(generator_solution[generator_keys[id]]["pg"]) * base_mva for id in generator_order]
+    generator_active_power = if generator_solution === nothing
+        nothing
+    else
+        values = Float64[]
+        for id in generator_order
+            key = generator_keys[id]
+            haskey(generator_solution, key) ||
+                return CaseOutcome(case.spec.id, case.spec.label, case.spec.position,
+                    case.input_digest, :incomplete_measurements,
+                    "PowerModels omitted generator result $key", nothing)
+            push!(values, Float64(generator_solution[key]["pg"]) * base_mva)
+        end
+        values
+    end
 
-    required = (length(bus_ids), length(branch_keys))
-    length(bus_angle_deg) == required[1] ||
+    length(bus_angle_deg) == length(bus_ids) ||
         return CaseOutcome(case.spec.id, case.spec.label, case.spec.position,
             case.input_digest, :incomplete_measurements, "bus angle axis mismatch", nothing)
-    length(branch_from) == required[2] && length(branch_to) == required[2] ||
+    length(branch_from) == length(branch_order) && length(branch_to) == length(branch_order) ||
         return CaseOutcome(case.spec.id, case.spec.label, case.spec.position,
             case.input_digest, :incomplete_measurements, "branch terminal axis mismatch", nothing)
     all(isfinite, values(bus_angle_deg)) && all(isfinite, values(bus_injections)) ||
@@ -187,6 +224,9 @@ function solve_powermodels(case::PreparedCase)
     all(isfinite, values(branch_from)) && all(isfinite, values(branch_to)) ||
         return CaseOutcome(case.spec.id, case.spec.label, case.spec.position,
             case.input_digest, :incomplete_measurements, "non-finite branch measurements", nothing)
+    generator_active_power === nothing || all(isfinite, generator_active_power) ||
+        return CaseOutcome(case.spec.id, case.spec.label, case.spec.position,
+            case.input_digest, :incomplete_measurements, "non-finite generator measurements", nothing)
 
     payload = (
         bus_order = bus_ids,
