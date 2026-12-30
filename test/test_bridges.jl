@@ -72,6 +72,11 @@ end
                 dc_data = to_powermodels(dc, m)
                 @test dc_data == data
                 @test dc_data["baseMVA"] == net.base_mva
+                @test dc_data["per_unit"] === true
+                dc_ref = build_powermodels_ref(dc_data)
+                @test length(dc_ref[:bus]) == length(net.buses)
+                @test length(dc_ref[:branch]) == length(net.branches)
+                @test keys(dc_ref[:ref_buses]) == Set([1])
                 other_module = parse(fixture("case9.m"))
                 @test_throws ArgumentError to_powermodels(dc, other_module)
             end
