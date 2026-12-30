@@ -97,18 +97,30 @@ function prepare_case(base_ir::String, spec::CaseSpec)
     return PreparedCase(spec, network_module, instance_module, pm_data, digest)
 end
 
-function stable_branch_keys(data::Dict{String,Any})
-    rows = get(data, "branch", Dict{String,Any}())
+function stable_component_keys(data::Dict{String,Any}, table_name::String,
+                              source_kind::String, expected_ids::Vector{String})
+    rows = get(data, table_name, Dict{String,Any}())
     mapping = Dict{String,String}()
     for (key, row) in rows
         source_id = get(row, "source_id", nothing)
-        source_id === nothing && error("PowerModels branch row $key has no PowerIO source_id")
-        length(source_id) >= 2 || error("invalid source_id on PowerModels branch row $key")
-        string(source_id[1]) == "branch" || error("unexpected branch source_id on row $key")
-        id = string(source_id[2])
-        haskey(mapping, id) && error("duplicate PowerModels source branch identity $id")
+        source_id === nothing && error("PowerModels $table_name row $key has no PowerIO source_id")
+        length(source_id) == 2 || error("invalid source_id on PowerModels $table_name row $key")
+        string(source_id[1]) == source_kind ||
+            error("unexpected $table_name source kind $(source_id[1]) on row $key")
+        source_index = Int(source_id[2]) # PowerIO writes these indices 1-based.
+        1 <= source_index <= length(expected_ids) ||
+            error("PowerModels $table_name row $key refers to out-of-range source index $source_index")
+        id = expected_ids[source_index]
+        isempty(id) && error("PowerIO $table_name row $source_index has no stable component ID")
+        haskey(mapping, id) && error("duplicate PowerModels source identity $id")
         mapping[id] = string(key)
+        # The source index is the table index, not the component ID. Check the
+        # target's own index field too, so a re-keyed/reordered row is rejected.
+        haskey(row, "index") && Int(row["index"]) == source_index ||
+            error("PowerModels $table_name row $key no longer matches source table index $source_index")
     end
+    Set(keys(mapping)) == Set(expected_ids) ||
+        error("PowerModels $table_name table does not cover the full PowerIO identity axis")
     return mapping
 end
 
@@ -158,16 +170,6 @@ function solve_powermodels(case::PreparedCase)
         bus_angle_deg[bus_id] = rad2deg(Float64(bus_solution[pm_key]["va"]))
     end
 
-    generator_keys = Dict{String,String}()
-    for (key, row) in get(data, "gen", Dict{String,Any}())
-        source_id = get(row, "source_id", nothing)
-        source_id === nothing && error("PowerModels generator row $key has no PowerIO source_id")
-        length(source_id) >= 2 || error("invalid generator source_id on row $key")
-        string(source_id[1]) == "generator" || error("unexpected generator source_id on row $key")
-        generator_keys[string(source_id[2])] = string(key)
-    end
-    all(id -> haskey(generator_keys, id), generator_order) ||
-        error("PowerModels export does not cover the complete PowerIO generator identity axis")
     generator_solution = get(result["solution"], "gen", nothing)
     generator_active_power = generator_solution === nothing ? nothing :
         [Float64(generator_solution[generator_keys[id]]["pg"]) * base_mva for id in generator_order]
