@@ -72,7 +72,7 @@ end
                 dc_data = to_powermodels(dc, m)
                 @test dc_data == data
                 @test dc_data["baseMVA"] == net.base_mva
-                other_module = parse(fixture("case14.m"))
+                other_module = parse(fixture("case9.m"))
                 @test_throws ArgumentError to_powermodels(dc, other_module)
             end
 
