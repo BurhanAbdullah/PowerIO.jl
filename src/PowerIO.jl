@@ -51,7 +51,7 @@ using .LibPowerIO: LibPowerIO, PioNamedBufferView, PioParseOptions, PioSincalRea
     PioMulticonductorBusView, PioMulticonductorCapacitorView, PioMulticonductorCommandView,
     PioMulticonductorGeneratorView, PioMulticonductorGeoView, PioMulticonductorLineCodeView,
     PioMulticonductorLineView, PioMulticonductorLoadView, PioMulticonductorLoadDetailsView,
-    PioPrescribedLoadDetailsView, PioMulticonductorLocationView,
+    PioPrescribedLoadDetailsView, PioDcBusSpecificationView, PioMulticonductorLocationView,
     PioMulticonductorNetworkCountsView, PioMulticonductorShuntView,
     PioMulticonductorSwitchView, PioMulticonductorTransformerView,
     PioMulticonductorTransformerWindingView, PioMulticonductorUntypedObjectView,
