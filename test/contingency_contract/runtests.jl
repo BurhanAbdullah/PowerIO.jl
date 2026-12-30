@@ -235,6 +235,14 @@ end
 
     # The two connected, single-line outages produce complete outputs on the
     # original bus and branch axes. The outaged row is retained as NaN flow.
+    expected_angles_deg = Dict(
+        "case-001" => [0.0, 5.8793324347, -1.7884980755, -2.2111587230,
+                      -13.8700209573, -4.6424008531, -4.3496054937, 0.0423248968,
+                      -5.5193159219],
+        "case-002" => [0.0, 21.1322455847, -6.6189475870, -2.2111587230,
+                      -7.9349136793, -9.4728503633, -15.3287575507, 15.2952380468,
+                      -0.3348904609],
+    )
     expected_flows_mw = Dict(
         "case-001" => [67.0, NaN, -90.0, 85.0, -5.0, -105.0, -163.0, 58.0, -67.0],
         "case-002" => [67.0, 105.0, 15.0, 85.0, 100.0, NaN, -163.0, 163.0, 38.0],
@@ -243,6 +251,12 @@ end
         @test result.outcome == :converged
         @test length(result.measurements.bus_angles_rad) == length(base_network.buses)
         @test length(result.measurements.branch_from_mw) == length(base_network.branches)
+        expected_angles = expected_angles_deg[result.id]
+        for (bus in base_network.buses)
+            actual_degrees = rad2deg(result.measurements.bus_angles_rad[bus.id])
+            @test isapprox(actual_degrees, expected_angles[bus.id];
+                           atol=1e-7, rtol=1e-9)
+        end
         for (row, branch) in enumerate(base_network.branches)
             key = pm_key_by_component[something(branch.component_id)]
             actual = result.measurements.branch_from_mw[key]
