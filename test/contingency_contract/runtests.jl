@@ -89,6 +89,24 @@ function connected_component_count(pm_data)
     return components
 end
 
+function assemble_consumer_results(results, cases)
+    requested = Dict(case.id => case for case in cases)
+    length(results) == length(cases) ||
+        throw(ArgumentError("result coverage does not match the requested cases"))
+    seen = Set{String}()
+    for result in results
+        haskey(requested, result.id) ||
+            throw(ArgumentError("unknown result identity $(result.id)"))
+        result.id in seen && throw(ArgumentError("duplicate result identity $(result.id)"))
+        result.input === requested[result.id].input ||
+            throw(ArgumentError("result $(result.id) is associated with a different calculation input"))
+        push!(seen, result.id)
+    end
+    length(seen) == length(requested) ||
+        throw(ArgumentError("one or more requested results are missing"))
+    return sort(results; by=result -> result.position)
+end
+
 function run_powermodels_case(case::ConsumerCase, base_pm_data, pm_key_by_component)
     pm_data = deepcopy(base_pm_data)
     mirror_prepared_status!(pm_data, case.input.value.network, pm_key_by_component)
@@ -203,11 +221,17 @@ end
     reverse!(results)
     registry = Dict(case.id => case for case in cases)
     @test length(registry) == length(specifications)
-    ordered = sort(results; by=result -> result.position)
+    ordered = assemble_consumer_results(results, cases)
     @test [result.id for result in ordered] == [spec.id for spec in specifications]
     @test ordered[1].label == ordered[2].label
     @test ordered[1].input === registry[ordered[1].id].input
     @test ordered[2].input === registry[ordered[2].id].input
+
+    # A result for case-001 cannot be paired with case-002's input, even
+    # though both cases have the same display label.
+    swapped_input = merge(ordered[1], (input=registry["case-002"].input,))
+    malformed_results = [swapped_input; ordered[2:end]]
+    @test_throws ArgumentError assemble_consumer_results(malformed_results, cases)
 
     # The two connected, single-line outages produce complete outputs on the
     # original bus and branch axes. The outaged row is retained as NaN flow.
