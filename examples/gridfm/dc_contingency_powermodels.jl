@@ -298,7 +298,12 @@ function main()
     replies = CaseOutcome[]
     for spec in specs
         haskey(prepared, spec.id) || continue
-        push!(replies, solve_powermodels(prepared[spec.id]))
+        try
+            push!(replies, solve_powermodels(prepared[spec.id]))
+        catch error
+            push!(replies, CaseOutcome(spec.id, spec.label, spec.position,
+                prepared[spec.id].input_digest, :solver_failed, sprint(showerror, error), nothing))
+        end
     end
 
     # Simulate asynchronous completion or transport that returns cases in
