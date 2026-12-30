@@ -32,7 +32,7 @@ jobs:
         run: |
           if [ -n "${POWERIO_TOKEN}" ]; then
             echo "available=true" >> "$GITHUB_OUTPUT"
-          elif git ls-remote https://github.com/eigenergy/powerio.git HEAD >/dev/null 2>&1; then
+          elif git ls-remote https://github.com/BurhanAbdullah/powerio.git HEAD >/dev/null 2>&1; then
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
             echo "available=false" >> "$GITHUB_OUTPUT"
@@ -45,20 +45,20 @@ jobs:
         env:
           POWERIO_BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
-          remote="https://github.com/eigenergy/powerio.git"
+          remote="https://github.com/BurhanAbdullah/powerio.git"
           if [ -n "${POWERIO_TOKEN}" ]; then
             remote="https://x-access-token:${POWERIO_TOKEN}@github.com/eigenergy/powerio.git"
           fi
           if git ls-remote --exit-code --heads "$remote" "$POWERIO_BRANCH" >/dev/null 2>&1; then
             echo "ref=$POWERIO_BRANCH" >> "$GITHUB_OUTPUT"
-            echo "Using eigenergy/powerio branch $POWERIO_BRANCH"
+            echo "Using BurhanAbdullah/powerio branch $POWERIO_BRANCH"
           elif [ -f .github/powerio-companion ] && \
                companion="$(tr -d '[:space:]' < .github/powerio-companion)" && \
                [ -n "$companion" ] && \
                git ls-remote --exit-code --heads "$remote" "$companion" >/dev/null 2>&1; then
             echo "ref=$companion" >> "$GITHUB_OUTPUT"
             echo "::warning::companion branch $POWERIO_BRANCH not found in eigenergy/powerio; using $companion from .github/powerio-companion"
-            echo "Using eigenergy/powerio branch $companion (.github/powerio-companion); no branch named $POWERIO_BRANCH exists"
+            echo "Using BurhanAbdullah/powerio branch $companion (.github/powerio-companion); no branch named $POWERIO_BRANCH exists"
           else
             echo "ref=main" >> "$GITHUB_OUTPUT"
             echo "Using eigenergy/powerio main; no branch named $POWERIO_BRANCH exists"
@@ -67,7 +67,7 @@ jobs:
         if: steps.powerio.outputs.available == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: eigenergy/powerio
+          repository: BurhanAbdullah/powerio
           path: powerio
           ref: ${{ steps.powerio-ref.outputs.ref }}
           # Falls back to the workflow token, which suffices once the repo is public.
@@ -86,6 +86,20 @@ jobs:
       - name: Build powerio-capi
         if: steps.powerio.outputs.available == 'true'
         run: cargo build -p powerio-capi --release --features matrix,gridfm,dist,prob --manifest-path powerio/Cargo.toml
+      # A separate downstream PowerModels.jl consumer exercise. It uses only
+      # the existing Julia binding API; no new PowerIO binding or IR surface.
+      - name: Qualify PowerModels.jl DC contingency consumer
+        if: steps.powerio.outputs.available == 'true' && matrix.julia-version == '1'
+        env:
+          POWERIO_CAPI: ${{ github.workspace }}/powerio/target/release/libpowerio_capi.so
+        run: |
+          julia -e '
+            using Pkg
+            Pkg.activate(temp=true)
+            Pkg.develop(Pkg.PackageSpec(path=pwd()))
+            Pkg.add(Pkg.PackageSpec(name="PowerModels", version="0.21.6"))
+            include("test/contingency_contract/runtests.jl")
+          '
       # src/LibPowerIO.jl is generated from the checked out header. Regenerating
       # it here turns a header change that nobody regenerated against into a diff.
       # The header's release constants move with every PowerIO release, and a
