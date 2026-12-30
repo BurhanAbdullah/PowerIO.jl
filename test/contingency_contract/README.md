@@ -38,4 +38,6 @@ include("test/contingency_contract/runtests.jl")
 ```
 
 The CI workflow runs this on the current stable Julia version against the
-pinned PowerIO feature branch and the existing C ABI.
+pinned PowerIO feature branch and the existing C ABI. The companion branch file
+points to `feat/dc-contingency-prob-api`; each run checks out the current head of
+that branch, so a new PowerIO commit is tested by a new downstream run.
