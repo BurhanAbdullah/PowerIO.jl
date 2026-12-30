@@ -235,15 +235,23 @@ end
 
     # The two connected, single-line outages produce complete outputs on the
     # original bus and branch axes. The outaged row is retained as NaN flow.
+    expected_flows_mw = Dict(
+        "case-001" => [67.0, NaN, -90.0, 85.0, -5.0, -105.0, -163.0, 58.0, -67.0],
+        "case-002" => [67.0, 105.0, 15.0, 85.0, 100.0, NaN, -163.0, 163.0, 38.0],
+    )
     for result in ordered[1:2]
         @test result.outcome == :converged
         @test length(result.measurements.bus_angles_rad) == length(base_network.buses)
         @test length(result.measurements.branch_from_mw) == length(base_network.branches)
-        for action in registry[result.id].actions
-            branch = only(filter(candidate -> candidate.component_id == action.local_id,
-                                  base_network.branches))
+        for (row, branch) in enumerate(base_network.branches)
             key = pm_key_by_component[something(branch.component_id)]
-            @test isnan(result.measurements.branch_from_mw[key])
+            actual = result.measurements.branch_from_mw[key]
+            expected = expected_flows_mw[result.id][row]
+            if isnan(expected)
+                @test isnan(actual)
+            else
+                @test isapprox(actual, expected; atol=1e-7, rtol=1e-9)
+            end
         end
     end
 
