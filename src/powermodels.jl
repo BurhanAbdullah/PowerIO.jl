@@ -94,10 +94,10 @@ function to_powermodels(instance::DcPfInstance, owner::PioModule{BalancedNetwork
         bus.id == specification.bus_id ||
             throw(ArgumentError("PowerIO.to_powermodels: DC bus specifications are not in network bus order"))
         if specification.kind == "reference"
-            bus.bus_type == "ref" ||
+            bus.bus_type == "REF" ||
                 throw(ArgumentError("PowerIO.to_powermodels: reference specification disagrees with bus $(bus.id)"))
         elseif specification.kind == "isolated"
-            bus.bus_type == "isolated" ||
+            bus.bus_type == "ISOLATED" ||
                 throw(ArgumentError("PowerIO.to_powermodels: isolated specification disagrees with bus $(bus.id)"))
         elseif specification.kind == "net_active_power"
             generated = sum(g.active_power_mw for g in net.generators
