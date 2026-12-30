@@ -127,8 +127,11 @@ function solve_powermodels(case::PreparedCase)
     result["solution"]["branch"] = branch_flows
 
     base_mva = Float64(data["baseMVA"])
-    branch_order = sort!(collect(keys(branch_keys)))
-    bus_ids = sort!(Int[round(Int, row["bus_i"]) for row in values(data["bus"])])
+    branch_order = String[branch.component_id for branch in case.network_module.value.branches]
+    bus_ids = Int[bus.id for bus in case.network_module.value.buses]
+    generator_order = String[generator.component_id for generator in case.network_module.value.generators]
+    all(id -> haskey(branch_keys, id), branch_order) ||
+        error("PowerModels export does not cover the complete PowerIO branch identity axis")
 
     # PowerIO's DC solution convention is terminal power into the branch.
     # Reconstruct bus net active injections from those terminal flows.
@@ -155,6 +158,20 @@ function solve_powermodels(case::PreparedCase)
         bus_angle_deg[bus_id] = rad2deg(Float64(bus_solution[pm_key]["va"]))
     end
 
+    generator_keys = Dict{String,String}()
+    for (key, row) in get(data, "gen", Dict{String,Any}())
+        source_id = get(row, "source_id", nothing)
+        source_id === nothing && error("PowerModels generator row $key has no PowerIO source_id")
+        length(source_id) >= 2 || error("invalid generator source_id on row $key")
+        string(source_id[1]) == "generator" || error("unexpected generator source_id on row $key")
+        generator_keys[string(source_id[2])] = string(key)
+    end
+    all(id -> haskey(generator_keys, id), generator_order) ||
+        error("PowerModels export does not cover the complete PowerIO generator identity axis")
+    generator_solution = get(result["solution"], "gen", nothing)
+    generator_active_power = generator_solution === nothing ? nothing :
+        [Float64(generator_solution[generator_keys[id]]["pg"]) * base_mva for id in generator_order]
+
     required = (length(bus_ids), length(branch_keys))
     length(bus_angle_deg) == required[1] ||
         return CaseOutcome(case.spec.id, case.spec.label, case.spec.position,
@@ -162,6 +179,12 @@ function solve_powermodels(case::PreparedCase)
     length(branch_from) == required[2] && length(branch_to) == required[2] ||
         return CaseOutcome(case.spec.id, case.spec.label, case.spec.position,
             case.input_digest, :incomplete_measurements, "branch terminal axis mismatch", nothing)
+    all(isfinite, values(bus_angle_deg)) && all(isfinite, values(bus_injections)) ||
+        return CaseOutcome(case.spec.id, case.spec.label, case.spec.position,
+            case.input_digest, :incomplete_measurements, "non-finite bus measurements", nothing)
+    all(isfinite, values(branch_from)) && all(isfinite, values(branch_to)) ||
+        return CaseOutcome(case.spec.id, case.spec.label, case.spec.position,
+            case.input_digest, :incomplete_measurements, "non-finite branch measurements", nothing)
 
     payload = (
         bus_order = bus_ids,
@@ -170,6 +193,8 @@ function solve_powermodels(case::PreparedCase)
         branch_order = branch_order,
         branch_from_active_flow_mw = [branch_from[id] for id in branch_order],
         branch_to_active_flow_mw = [branch_to[id] for id in branch_order],
+        generator_order = generator_order,
+        generator_active_power_mw = generator_active_power,
         input_network_digest = case.input_digest,
         solver = "PowerModels.jl",
         termination = termination,
