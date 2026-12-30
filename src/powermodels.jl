@@ -42,16 +42,16 @@ function _dc_instance_matches_owner(instance::DcPfInstance, owner::PioModule{Bal
             if table === :buses
                 (x.id, x.bus_type, x.base_kv, x.va_degrees) == (y.id, y.bus_type, y.base_kv, y.va_degrees) || return false
             elseif table === :branches
-                (x.component_id, x.from_bus_id, x.to_bus_id, x.resistance_pu,
+                (x.from_bus_id, x.to_bus_id, x.resistance_pu,
                  x.reactance_pu, x.effective_tap_ratio, x.phase_shift_degrees, x.in_service) ==
-                (y.component_id, y.from_bus_id, y.to_bus_id, y.resistance_pu,
+                (y.from_bus_id, y.to_bus_id, y.resistance_pu,
                  y.reactance_pu, y.effective_tap_ratio, y.phase_shift_degrees, y.in_service) || return false
             elseif table === :generators
-                (x.component_id, x.bus_id, x.active_power_mw, x.in_service) ==
-                (y.component_id, y.bus_id, y.active_power_mw, y.in_service) || return false
+                (x.bus_id, x.active_power_mw, x.in_service) ==
+                (y.bus_id, y.active_power_mw, y.in_service) || return false
             else
-                (x.component_id, x.bus_id, x.p_mw, x.in_service) ==
-                (y.component_id, y.bus_id, y.p_mw, y.in_service) || return false
+                (x.bus_id, x.p_mw, x.in_service) ==
+                (y.bus_id, y.p_mw, y.in_service) || return false
             end
         end
     end
@@ -61,8 +61,8 @@ end
 """
     to_powermodels(instance::DcPfInstance, owner::PioModule{BalancedNetwork})
 
-Convert a DC power-flow instance using the explicit source module that owns
-its network. The adapter refuses detached or mismatched owners, nonzero phase
+Convert a DC power-flow instance using an explicit module whose electrical
+row axes and operating values match the instance network. The adapter refuses detached or mismatched owners, nonzero phase
 shifts, HVDC/storage/switch equipment, and unsupported susceptance formulas.
 It checks the C-ABI bus boundary specifications against the owner's bus,
 generator and load rows before returning the PowerModels dictionary.
