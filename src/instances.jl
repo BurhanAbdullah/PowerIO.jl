@@ -13,11 +13,36 @@ _network_type(::Type{<:CalculationSolution}) = BalancedNetwork
 
 The network a calculation instance is defined over.
 """
+# Read the DC boundary values and branch formula from the existing C ABI.
+# These accessors intentionally expose calculation semantics without adding new
+# C entry points or changing the ownerless network handle returned by .network.
+function _dc_pf_bus_specifications(instance::DcPfInstance)
+    return _with_handle(instance) do lib, p
+        count = _count(Val(:pio_dc_pf_instance_bus_specification_count), lib, p)
+        map(0:count-1) do row
+            value = _at(PioDcBusSpecificationView,
+                        Val(:pio_dc_pf_instance_bus_specification_at), lib, p, row)
+            (bus_id=Int(value.bus_id), kind=_str(value.kind),
+             net_active_power_mw=value.net_active_power_mw,
+             voltage_angle_degrees=value.voltage_angle_degrees)
+        end
+    end
+end
+
+function _dc_pf_branch_susceptance_formula(instance::DcPfInstance)
+    return _with_handle(instance) do lib, p
+        _str(@capi lib :pio_dc_pf_instance_branch_susceptance_formula(p))
+    end
+end
+
 function Base.getproperty(instance::T, name::Symbol) where {T<:CalculationInstance}
     name === :source_boundaries && instance isa McAcPfInstance && return _SourceBoundaries(instance)
     name === :loads && instance isa McAcPfInstance && return _PrescribedLoads(instance)
     name === :metadata && instance isa LinDist3FlowOpfInstance && return _lindist3flow_metadata(instance)
     name === :inputs && instance isa AcScucInstance && return _scuc_inputs(instance)
+    name === :specifications && instance isa DcPfInstance && return _dc_pf_bus_specifications(instance)
+    name === :branch_susceptance_formula && instance isa DcPfInstance &&
+        return _dc_pf_branch_susceptance_formula(instance)
     name === :network || return getfield(instance, name)
     N = _network_type(T)
     entry = N === BalancedNetwork ? Val(:pio_calculation_instance_balanced_network) :
@@ -31,6 +56,9 @@ function Base.getproperty(instance::T, name::Symbol) where {T<:CalculationInstan
 end
 
 Base.propertynames(::CalculationInstance, private::Bool=false) = private ? (:network, :handle) : (:network,)
+Base.propertynames(::DcPfInstance, private::Bool=false) =
+    private ? (:network, :specifications, :branch_susceptance_formula, :handle) :
+              (:network, :specifications, :branch_susceptance_formula)
 Base.propertynames(::AcScucInstance, private::Bool=false) =
     private ? (:network, :inputs, :handle) : (:network, :inputs)
 
