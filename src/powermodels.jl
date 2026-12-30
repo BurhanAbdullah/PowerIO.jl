@@ -40,7 +40,7 @@ function _dc_instance_matches_owner(instance::DcPfInstance, owner::PioModule{Bal
         length(left) == length(right) || return false
         for (x, y) in zip(left, right)
             if table === :buses
-                (x.id, x.bus_type, x.base_kv) == (y.id, y.bus_type, y.base_kv) || return false
+                (x.id, x.bus_type, x.base_kv, x.va_degrees) == (y.id, y.bus_type, y.base_kv, y.va_degrees) || return false
             elseif table === :branches
                 (x.component_id, x.from_bus_id, x.to_bus_id, x.resistance_pu,
                  x.reactance_pu, x.effective_tap_ratio, x.phase_shift_degrees, x.in_service) ==
@@ -96,6 +96,9 @@ function to_powermodels(instance::DcPfInstance, owner::PioModule{BalancedNetwork
         if specification.kind == "reference"
             bus.bus_type == "REF" ||
                 throw(ArgumentError("PowerIO.to_powermodels: reference specification disagrees with bus $(bus.id)"))
+            isapprox(bus.va_degrees, specification.voltage_angle_degrees;
+                     atol=1e-10, rtol=1e-10) ||
+                throw(ArgumentError("PowerIO.to_powermodels: reference angle disagrees at bus $(bus.id)"))
         elseif specification.kind == "isolated"
             bus.bus_type == "ISOLATED" ||
                 throw(ArgumentError("PowerIO.to_powermodels: isolated specification disagrees with bus $(bus.id)"))
