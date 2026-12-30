@@ -47,7 +47,7 @@ jobs:
         run: |
           remote="https://github.com/BurhanAbdullah/powerio.git"
           if [ -n "${POWERIO_TOKEN}" ]; then
-            remote="https://x-access-token:${POWERIO_TOKEN}@github.com/eigenergy/powerio.git"
+            remote="https://x-access-token:${POWERIO_TOKEN}@github.com/BurhanAbdullah/powerio.git"
           fi
           if git ls-remote --exit-code --heads "$remote" "$POWERIO_BRANCH" >/dev/null 2>&1; then
             echo "ref=$POWERIO_BRANCH" >> "$GITHUB_OUTPUT"
@@ -57,11 +57,11 @@ jobs:
                [ -n "$companion" ] && \
                git ls-remote --exit-code --heads "$remote" "$companion" >/dev/null 2>&1; then
             echo "ref=$companion" >> "$GITHUB_OUTPUT"
-            echo "::warning::companion branch $POWERIO_BRANCH not found in eigenergy/powerio; using $companion from .github/powerio-companion"
+            echo "::warning::companion branch $POWERIO_BRANCH not found in BurhanAbdullah/powerio; using $companion from .github/powerio-companion"
             echo "Using BurhanAbdullah/powerio branch $companion (.github/powerio-companion); no branch named $POWERIO_BRANCH exists"
           else
             echo "ref=main" >> "$GITHUB_OUTPUT"
-            echo "Using eigenergy/powerio main; no branch named $POWERIO_BRANCH exists"
+            echo "Using BurhanAbdullah/powerio main; no branch named $POWERIO_BRANCH exists"
           fi
       - name: Check out powerio
         if: steps.powerio.outputs.available == 'true'
