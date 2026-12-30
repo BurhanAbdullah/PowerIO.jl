@@ -67,8 +67,8 @@ end
                 @test all(s -> s.kind in ("reference", "net_active_power", "isolated"),
                           dc.specifications)
 
-                # The instance network has no module owner of its own. Supplying
-                # the exact originating module preserves the DC boundary data.
+                # The instance network has no module owner of its own. Supplying a module
+                # with matching electrical rows preserves the DC boundary data.
                 dc_data = to_powermodels(dc, m)
                 @test dc_data == data
                 @test dc_data["baseMVA"] == net.base_mva
