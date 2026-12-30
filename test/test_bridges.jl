@@ -72,9 +72,8 @@ end
                 dc_data = to_powermodels(dc, m)
                 @test dc_data == data
                 @test dc_data["baseMVA"] == net.base_mva
-                @test_throws ArgumentError to_powermodels(dc, parse(fixture("case9.m")) === m ?
-                                                               parse(fixture("case14.m")) :
-                                                               parse(fixture("case14.m")))
+                other_module = parse(fixture("case14.m"))
+                @test_throws ArgumentError to_powermodels(dc, other_module)
             end
 
             back = from_powermodels(data)
