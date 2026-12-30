@@ -124,6 +124,40 @@ function stable_component_keys(data::Dict{String,Any}, table_name::String,
     return mapping
 end
 
+function connected_component_count(data::Dict{String,Any})
+    buses = get(data, "bus", Dict{String,Any}())
+    adjacency = Dict{Int,Vector{Int}}()
+    for row in values(buses)
+        adjacency[Int(round(row["bus_i"]))] = Int[]
+    end
+    for row in values(get(data, "branch", Dict{String,Any}()))
+        Int(row["br_status"]) == 0 && continue
+        from_bus = Int(round(row["f_bus"]))
+        to_bus = Int(round(row["t_bus"]))
+        haskey(adjacency, from_bus) && haskey(adjacency, to_bus) ||
+            error("PowerModels branch references a bus outside the active bus table")
+        push!(adjacency[from_bus], to_bus)
+        push!(adjacency[to_bus], from_bus)
+    end
+    visited = Set{Int}()
+    components = 0
+    for bus in keys(adjacency)
+        bus in visited && continue
+        components += 1
+        queue = [bus]
+        push!(visited, bus)
+        while !isempty(queue)
+            current = pop!(queue)
+            for neighbor in adjacency[current]
+                neighbor in visited && continue
+                push!(visited, neighbor)
+                push!(queue, neighbor)
+            end
+        end
+    end
+    return components
+end
+
 function solve_powermodels(case::PreparedCase)
     data = deepcopy(case.pm_data)
     network = case.network_module.value
@@ -132,6 +166,11 @@ function solve_powermodels(case::PreparedCase)
     generator_order = String[something(generator.component_id, "") for generator in network.generators]
     branch_keys = stable_component_keys(data, "branch", "branch", branch_order)
     generator_keys = stable_component_keys(data, "gen", "gen", generator_order)
+
+    components = connected_component_count(data)
+    components == 1 ||
+        return CaseOutcome(case.spec.id, case.spec.label, case.spec.position,
+            case.input_digest, :islanded, "input has $components energized components", nothing)
 
     result = PowerModels.solve_dc_pf(data, PM_SOLVER)
     termination = string(result["termination_status"])
@@ -279,7 +318,8 @@ function main()
     specs = [
         CaseSpec("n1-line-4-5", "same", 1, "4-5"),
         CaseSpec("n1-line-7-8", "same", 2, "7-8"),
-        CaseSpec("invalid-branch-control", "same", 3, "not-a-real-branch"),
+        CaseSpec("radial-line-1-4", "radial", 3, "1-4"),
+        CaseSpec("unresolved-line-control", "absent", 4, "not-a-real-branch"),
     ]
 
     prepared = Dict{String,PreparedCase}()
@@ -317,8 +357,9 @@ function main()
     @test report[1].case_id != report[2].case_id
     @test report[1].status == :solved
     @test report[2].status == :solved
-    @test report[3].status == :preparation_failed
-    @test report[1].position < report[2].position < report[3].position
+    @test report[3].status == :islanded
+    @test report[4].status == :preparation_failed
+    @test report[1].position < report[2].position < report[3].position < report[4].position
 
     # A payload from case 1 cannot be attached to case 2 just by changing its
     # label or array position: the expected input digest remains different.
@@ -330,10 +371,10 @@ function main()
 
     # Exact coverage is mandatory. Duplicate, missing, and unknown IDs fail.
     @test_throws ErrorException canonicalize_outcomes(specs, report[1:end-1], prepared)
-    duplicate = [report[1], report[1], report[3]]
+    duplicate = [report[1], report[1], report[3], report[4]]
     @test_throws ErrorException canonicalize_outcomes(specs, duplicate, prepared)
-    unknown = [report[1], report[2],
-        CaseOutcome("foreign", "x", 4, nothing, :preparation_failed, "", nothing)]
+    unknown = [report[1], report[2], report[3],
+        CaseOutcome("foreign", "x", 5, nothing, :preparation_failed, "", nothing)]
     @test_throws ErrorException canonicalize_outcomes(specs, unknown, prepared)
 
     println("GridFM/PowerModels.jl DC contingency consumer spike")
