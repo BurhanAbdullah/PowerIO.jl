@@ -230,12 +230,14 @@ end
     @test ordered[4].measurements === nothing
     @test preparation_failures["case-unresolved"] == "VALIDATE.UPDATE.COMPONENT_UNKNOWN"
 
-    # A swapped identity map is a deliberately wrong control. It must change
-    # the numerical solution rather than silently masquerading as case-001.
+    # Deliberately resolve case-001's outage to the other same-name row.
+    # The stable-ID mapping must reject this swap as a different calculation.
     correct = ordered[1]
     wrong_pm_data = deepcopy(base_pm_data)
-    mirror_prepared_status!(wrong_pm_data, registry["case-002"].input.value.network,
-                            pm_key_by_component)
+    correct_key = pm_key_by_component[line_45.local_id]
+    swapped_key = pm_key_by_component[line_78.local_id]
+    @test correct_key != swapped_key
+    wrong_pm_data["branch"][swapped_key]["br_status"] = 0
     wrong_result = PowerModels.compute_dc_pf(wrong_pm_data)
     @test wrong_result["termination_status"] === true
     wrong_solution = deepcopy(wrong_pm_data)
