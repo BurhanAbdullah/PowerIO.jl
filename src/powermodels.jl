@@ -28,6 +28,98 @@ function to_powermodels(net::BalancedNetwork)
     return _json_plain(JSON3.read(emit(PioModule(owner, net), "powermodels-json").text))
 end
 
+# Compare the instance's electrical row axes with the explicitly supplied
+# owner. The C ABI intentionally returns a detached network handle, so Julia
+# cannot infer this owner from instance.network.
+function _dc_instance_matches_owner(instance::DcPfInstance, owner::PioModule{BalancedNetwork})
+    a = instance.network
+    b = owner.value
+    a.base_mva == b.base_mva || return false
+    for table in (:buses, :branches, :generators, :loads)
+        left, right = getproperty(a, table), getproperty(b, table)
+        length(left) == length(right) || return false
+        for (x, y) in zip(left, right)
+            if table === :buses
+                (x.id, x.bus_type, x.base_kv) == (y.id, y.bus_type, y.base_kv) || return false
+            elseif table === :branches
+                (x.component_id, x.from_bus_id, x.to_bus_id, x.resistance_pu,
+                 x.reactance_pu, x.effective_tap_ratio, x.phase_shift_degrees, x.in_service) ==
+                (y.component_id, y.from_bus_id, y.to_bus_id, y.resistance_pu,
+                 y.reactance_pu, y.effective_tap_ratio, y.phase_shift_degrees, y.in_service) || return false
+            elseif table === :generators
+                (x.component_id, x.bus_id, x.active_power_mw, x.in_service) ==
+                (y.component_id, y.bus_id, y.active_power_mw, y.in_service) || return false
+            else
+                (x.component_id, x.bus_id, x.p_mw, x.in_service) ==
+                (y.component_id, y.bus_id, y.p_mw, y.in_service) || return false
+            end
+        end
+    end
+    return true
+end
+
+"""
+    to_powermodels(instance::DcPfInstance, owner::PioModule{BalancedNetwork})
+
+Convert a DC power-flow instance using the explicit source module that owns
+its network. The adapter refuses detached or mismatched owners, nonzero phase
+shifts, HVDC/storage/switch equipment, and unsupported susceptance formulas.
+It checks the C-ABI bus boundary specifications against the owner's bus,
+generator and load rows before returning the PowerModels dictionary.
+
+This is intentionally conservative: it does not synthesize injections or
+guess a generator dispatch split to make two different input models appear
+equivalent. The current C ABI exposes the DC bus specifications and formula,
+but not a persistent owner handle or a setter for those settings.
+"""
+function to_powermodels(instance::DcPfInstance, owner::PioModule{BalancedNetwork})
+    _dc_instance_matches_owner(instance, owner) ||
+        throw(ArgumentError("PowerIO.to_powermodels: the supplied module does not match the DC instance network rows"))
+
+    net = instance.network
+    isempty(net.hvdc) || throw(ArgumentError("PowerIO.to_powermodels: DC instances with HVDC lines are not supported by this adapter"))
+    isempty(net.storage) || throw(ArgumentError("PowerIO.to_powermodels: storage injection is not represented by the DC bus boundary check"))
+    isempty(net.switches) || throw(ArgumentError("PowerIO.to_powermodels: switch topology must be resolved before PowerModels conversion"))
+    isempty(net.transformers_3w) || throw(ArgumentError("PowerIO.to_powermodels: three-winding transformers must be lowered before conversion"))
+    all(iszero(branch.phase_shift_degrees) for branch in net.branches) ||
+        throw(ArgumentError("PowerIO.to_powermodels: nonzero phase shifts are outside the qualified DC bridge"))
+    formula = instance.branch_susceptance_formula
+    formula in ("series_susceptance", "series_susceptance_no_phase_shift") ||
+        throw(ArgumentError("PowerIO.to_powermodels: unsupported DC branch formula '$formula'"))
+
+    specifications = instance.specifications
+    length(specifications) == length(net.buses) ||
+        throw(ArgumentError("PowerIO.to_powermodels: DC bus specification count disagrees with the bus axis"))
+    for (bus, specification) in zip(net.buses, specifications)
+        bus.id == specification.bus_id ||
+            throw(ArgumentError("PowerIO.to_powermodels: DC bus specifications are not in network bus order"))
+        if specification.kind == "reference"
+            bus.bus_type == "ref" ||
+                throw(ArgumentError("PowerIO.to_powermodels: reference specification disagrees with bus $(bus.id)"))
+        elseif specification.kind == "isolated"
+            bus.bus_type == "isolated" ||
+                throw(ArgumentError("PowerIO.to_powermodels: isolated specification disagrees with bus $(bus.id)"))
+        elseif specification.kind == "net_active_power"
+            generated = sum(g.active_power_mw for g in net.generators
+                            if g.in_service && g.bus_id == bus.id)
+            consumed = sum(l.p_mw for l in net.loads
+                           if l.in_service && l.bus_id == bus.id)
+            isapprox(generated - consumed, specification.net_active_power_mw;
+                     atol=1e-8, rtol=1e-10) ||
+                throw(ArgumentError("PowerIO.to_powermodels: net active-power specification disagrees with owner rows at bus $(bus.id)"))
+        else
+            throw(ArgumentError("PowerIO.to_powermodels: unsupported DC bus specification '$(specification.kind)'"))
+        end
+    end
+
+    data = to_powermodels(owner)
+    get(data, "per_unit", false) === true ||
+        throw(ArgumentError("PowerIO.to_powermodels: DC conversion requires canonical per-unit PowerModels data"))
+    data["baseMVA"] == net.base_mva ||
+        throw(ArgumentError("PowerIO.to_powermodels: PowerModels baseMVA differs from the DC instance"))
+    return data
+end
+
 """
     from_powermodels(data) -> PioModule{BalancedNetwork}
 
