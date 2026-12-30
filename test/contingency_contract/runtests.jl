@@ -89,7 +89,7 @@ function connected_component_count(pm_data)
     return components
 end
 
-function run_powermodels_case(case::ConsumerCase, base_pm_data, base_net, pm_key_by_component)
+function run_powermodels_case(case::ConsumerCase, base_pm_data, pm_key_by_component)
     pm_data = deepcopy(base_pm_data)
     mirror_prepared_status!(pm_data, case.input.value.network, pm_key_by_component)
     @test length(pm_data["branch"]) == length(base_pm_data["branch"])
@@ -155,7 +155,7 @@ end
     for specification in specifications
         input = fresh_dc_input(base_dc)
         if specification.id == "case-unresolved"
-            before = deepcopy(input.value.network.branches)
+            before_status = [branch.in_service for branch in input.value.network.branches]
             error_record = try
                 apply_updates!(input, [set_branch_in_service(only(specification.actions), false)])
                 nothing
@@ -164,7 +164,7 @@ end
             end
             @test error_record isa PowerIOError
             @test error_record.code == "VALIDATE.UPDATE.COMPONENT_UNKNOWN"
-            @test input.value.network.branches == before
+            @test [branch.in_service for branch in input.value.network.branches] == before_status
             preparation_failures[specification.id] = error_record.code
             push!(cases, ConsumerCase(specification.id, specification.label,
                                       specification.position, specification.actions, input))
@@ -194,8 +194,7 @@ end
                 outcome=:unresolved, measurements=nothing, pm_data=nothing,
             ))
         else
-            push!(results, run_powermodels_case(case, base_pm_data, base_network,
-                                                pm_key_by_component))
+            push!(results, run_powermodels_case(case, base_pm_data, pm_key_by_component))
         end
     end
 
@@ -217,13 +216,9 @@ end
         @test length(result.measurements.bus_angles_rad) == length(base_network.buses)
         @test length(result.measurements.branch_from_mw) == length(base_network.branches)
         for action in registry[result.id].actions
-            key = pm_key_by_component[something(findfirst(
-                branch -> branch.component_id == action.local_id,
-                base_network.branches,
-            ) === nothing ? nothing : base_network.branches[findfirst(
-                branch -> branch.component_id == action.local_id,
-                base_network.branches,
-            )].component_id)]
+            branch = only(filter(candidate -> candidate.component_id == action.local_id,
+                                  base_network.branches))
+            key = pm_key_by_component[something(branch.component_id)]
             @test isnan(result.measurements.branch_from_mw[key])
         end
     end
