@@ -58,6 +58,25 @@ end
             reached_through_module_only = parse(fixture("pypsa", "series")).value[1]
             @test_throws ArgumentError to_powermodels(reached_through_module_only)
 
+            @testset "DC instance owner and boundary semantics" begin
+                dc_module = to_dc_pf_instance(m)
+                dc = dc_module.value
+                @test dc.branch_susceptance_formula == "series_susceptance"
+                @test length(dc.specifications) == length(net.buses)
+                @test [s.bus_id for s in dc.specifications] == [b.id for b in net.buses]
+                @test all(s -> s.kind in ("reference", "net_active_power", "isolated"),
+                          dc.specifications)
+
+                # The instance network has no module owner of its own. Supplying
+                # the exact originating module preserves the DC boundary data.
+                dc_data = to_powermodels(dc, m)
+                @test dc_data == data
+                @test dc_data["baseMVA"] == net.base_mva
+                @test_throws ArgumentError to_powermodels(dc, parse(fixture("case9.m")) === m ?
+                                                               parse(fixture("case14.m")) :
+                                                               parse(fixture("case14.m")))
+            end
+
             back = from_powermodels(data)
             @test back isa PioModule{BalancedNetwork}
             @test length(back.value.buses) == 14
