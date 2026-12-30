@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, test/dc-contingency-prob-api]
   pull_request:
   workflow_dispatch:
 
