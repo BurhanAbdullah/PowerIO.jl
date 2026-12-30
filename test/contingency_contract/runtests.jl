@@ -252,7 +252,7 @@ end
         @test length(result.measurements.bus_angles_rad) == length(base_network.buses)
         @test length(result.measurements.branch_from_mw) == length(base_network.branches)
         expected_angles = expected_angles_deg[result.id]
-        for (bus in base_network.buses)
+        for bus in base_network.buses
             actual_degrees = rad2deg(result.measurements.bus_angles_rad[bus.id])
             @test isapprox(actual_degrees, expected_angles[bus.id];
                            atol=1e-7, rtol=1e-9)
