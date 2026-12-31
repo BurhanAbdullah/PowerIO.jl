@@ -192,7 +192,7 @@ end
         updates = [set_branch_in_service(id, false) for id in specification.actions]
         report = apply_updates!(input, updates)
         @test length(report) == length(specification.actions)
-        @test report.connectivity_changed
+        @test report.connectivity_changed == (specification.id == "case-island")
         push!(cases, ConsumerCase(specification.id, specification.label,
                                   specification.position, specification.actions, input))
     end
